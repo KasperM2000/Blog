@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Miljøvariabler (passwords, database URLs osv.)
+.env
+.env.local
+.env.production
+
+# Build-mapper
+dist/
+build/

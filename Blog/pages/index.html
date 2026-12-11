@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Blog</title>
+    <style>
+      #post-form input,
+      #post-form textarea {
+        display: block;
+        margin-bottom: 8px;
+      }
+      #post-form input {
+        box-sizing: border-box;
+        width: 100%;
+      }
+      #post-form,
+      #posts {
+        box-sizing: border-box;
+        width: min(100%, 500px);
+        margin-left: auto;
+        margin-right: auto;
+      }
+      #account-bar {
+        align-items: center;
+        display: flex;
+        gap: 8px;
+        position: absolute;
+        top: 12px;
+        right: 12px;
+      }
+      #signed-out-prompt {
+        text-align: center;
+      }
+      #signed-out-links {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+      }
+      .auth-link {
+        background-color: #4caf50;
+        border-radius: 4px;
+        color: white;
+        display: inline-block;
+        padding: 10px 16px;
+        text-decoration: none;
+      }
+      .auth-link:hover {
+        background-color: #45a049;
+      }
+      h1,
+      #status,
+      #auth-status {
+        text-align: center;
+      }
+      #post-form textarea {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        overflow-y: hidden;
+        resize: none;
+      }
+      #posts {
+        list-style: none;
+        padding: 0;
+      }
+      #posts li {
+        background-color: white;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        margin-bottom: 12px;
+        padding: 12px;
+        box-shadow: 0 2px 6px rgb(0 0 0 / 15%);
+      }
+      #posts li p {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #posts .post-author {
+        color: #555;
+        font-size: 0.9rem;
+        margin-top: -12px;
+      }
+      #posts .post-date {
+        color: #666;
+        display: block;
+        font-size: 0.85rem;
+        margin-top: 8px;
+      }
+      #posts .post-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+        margin-bottom: 0;
+      }
+      #posts .post-tag {
+        border: 1px solid #ccc;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        padding: 2px 8px;
+      }
+
+      body {
+        background-color: #99a3a6;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        position: relative;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>My Blog</h1>
+    <div id="account-bar">
+      <span id="signed-in-user" hidden></span>
+      <button id="logout-button" type="button" hidden>Log out</button>
+    </div>
+    <div id="signed-out-prompt" hidden>
+      <p id="auth-status" role="status"></p>
+      <div id="signed-out-links">
+        <a class="auth-link" href="/login">Log in</a>
+        <a class="auth-link" href="/create-user">Create user</a>
+      </div>
+    </div>
+    <form id="post-form" hidden>
+     <input name="title" placeholder="Title" pattern="[A-Z].*" title="Title must start with a capital letter." required>
+     <textarea name="content" placeholder="Content" rows="4" required></textarea>
+     <input name="tags" placeholder="Tags (comma-separated, e.g. Luksus)">
+     <button type="submit">Add post</button>
+     <button id="cancel-edit" type="button" hidden>Cancel edit</button>
+    </form>
+    <p id="status">Loading posts...</p>
+    <ul id="posts"></ul>
+
+    <script>
+      const postForm = document.querySelector("#post-form");
+      const titleInput = postForm.querySelector('input[name="title"]');
+      const contentInput = document.querySelector('#post-form textarea[name="content"]');
+      const tagsInput = postForm.querySelector('input[name="tags"]');
+      const submitButton = postForm.querySelector('button[type="submit"]');
+      const cancelEditButton = document.querySelector("#cancel-edit");
+      const signedOutPrompt = document.querySelector("#signed-out-prompt");
+      const signedInUser = document.querySelector("#signed-in-user");
+      const logoutButton = document.querySelector("#logout-button");
+      const authStatus = document.querySelector("#auth-status");
+      let editingPostId = null;
+      let currentUser = null;
+
+      function stopEditing() {
+        editingPostId = null;
+        postForm.reset();
+        contentInput.style.height = "auto";
+        submitButton.textContent = "Add post";
+        cancelEditButton.hidden = true;
+      }
+
+      contentInput.addEventListener("input", () => {
+        contentInput.style.height = "auto";
+        contentInput.style.height = `${contentInput.scrollHeight}px`;
+      });
+
+      async function loadPosts() {
+        const status = document.querySelector("#status");
+        const postsList = document.querySelector("#posts");
+
+        try {
+          const response = await fetch("/api/v1/posts");
+          if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+          }
+
+          const posts = await response.json();
+          postsList.replaceChildren();
+
+          for (const post of posts) {
+            const item = document.createElement("li");
+            const title = document.createElement("h2");
+            const author = document.createElement("p");
+            const content = document.createElement("p");
+            const date = document.createElement("time");
+            const tags = document.createElement("div");
+            title.textContent = post.title;
+            author.className = "post-author";
+            author.textContent = `By ${post.authorName ?? "Unknown author"}`;
+            content.textContent = post.content;
+            date.className = "post-date";
+            date.dateTime = post.createdAt;
+            date.textContent = `Posted on ${new Date(post.createdAt).toLocaleString([], {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}`;
+            tags.className = "post-tags";
+            for (const tag of post.tags ?? []) {
+              const tagLabel = document.createElement("span");
+              tagLabel.className = "post-tag";
+              tagLabel.textContent = tag;
+              tags.append(tagLabel);
+            }
+            item.append(title, author, content);
+            if (post.tags?.length) {
+              item.append(tags);
+            }
+
+            if (currentUser?.id === post.authorId) {
+              const editButton = document.createElement("button");
+              const deleteButton = document.createElement("button");
+              editButton.textContent = "Edit";
+              editButton.addEventListener("click", () => {
+                editingPostId = post.id;
+                titleInput.value = post.title;
+                contentInput.value = post.content;
+                contentInput.style.height = "auto";
+                contentInput.style.height = `${contentInput.scrollHeight}px`;
+                tagsInput.value = (post.tags ?? []).join(", ");
+                submitButton.textContent = "Save changes";
+                cancelEditButton.hidden = false;
+                titleInput.focus();
+              });
+              deleteButton.textContent = "Delete";
+              deleteButton.addEventListener("click", async () => {
+                if (!confirm(`Delete "${post.title}"?`)) {
+                  return;
+                }
+
+                try {
+                  const deleteResponse = await fetch(`/api/v1/posts/${post.id}`, {
+                    method: "DELETE"
+                  });
+                  if (!deleteResponse.ok) {
+                    throw new Error(`Request failed: ${deleteResponse.status}`);
+                  }
+
+                  await loadPosts();
+                } catch (error) {
+                  status.textContent = "Could not delete post.";
+                  console.error(error);
+                }
+              });
+
+              item.append(editButton, deleteButton);
+            }
+            item.append(date);
+            postsList.append(item);
+          }
+
+          status.textContent = posts.length ? "" : "No posts yet.";
+        } catch (error) {
+          status.textContent = "Could not load posts. Please try again later.";
+          console.error(error);
+        }
+      }
+
+      cancelEditButton.addEventListener("click", stopEditing);
+
+      async function loadCurrentUser() {
+        const response = await fetch("/api/v1/auth/me");
+        if (response.status === 401) {
+          currentUser = null;
+          postForm.hidden = true;
+          signedOutPrompt.hidden = false;
+          signedInUser.hidden = true;
+          logoutButton.hidden = true;
+          authStatus.textContent = "Log in to create or manage posts.";
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(`Request failed: ${response.status}`);
+        }
+
+        currentUser = await response.json();
+        postForm.hidden = false;
+        signedOutPrompt.hidden = true;
+        signedInUser.hidden = false;
+        signedInUser.textContent = `Signed in as ${currentUser.authorName}`;
+        logoutButton.hidden = false;
+        authStatus.textContent = "";
+      }
+
+      logoutButton.addEventListener("click", async () => {
+        try {
+          const response = await fetch("/api/v1/auth/logout", { method: "POST" });
+          if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+          }
+          stopEditing();
+          await loadCurrentUser();
+          await loadPosts();
+        } catch (error) {
+          authStatus.textContent = "Could not log out. Please try again.";
+          console.error(error);
+        }
+      });
+
+      postForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const formData = new FormData(postForm);
+        const status = document.querySelector("#status");
+        const isEditing = editingPostId !== null;
+
+        try {
+          const postData = {
+            title: formData.get("title"),
+            content: formData.get("content"),
+            tags: String(formData.get("tags") ?? "")
+              .split(",")
+              .map((tag) => tag.trim())
+              .filter(Boolean)
+          };
+          const response = await fetch(
+            isEditing ? `/api/v1/posts/${editingPostId}` : "/api/v1/posts",
+            {
+            method: isEditing ? "PUT" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(postData)
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+          }
+
+          stopEditing();
+          await loadPosts();
+          status.textContent = isEditing ? "Post updated." : "Post added.";
+        } catch (error) {
+          status.textContent = "Could not add post.";
+          console.error(error);
+        }
+      });
+      
+      
+
+      loadCurrentUser()
+        .then(loadPosts)
+        .catch((error) => {
+          signedOutPrompt.hidden = false;
+          authStatus.textContent = "Could not check login status.";
+          console.error(error);
+        });
+    </script>
+  </body>
+</html>
